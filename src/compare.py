@@ -45,6 +45,7 @@ from src.model import evaluate_model
 
 CV_FOLDS = 5
 CV_REPEATS = 10
+QUICK_REPEATS = 2  # used by `python compare_models.py --quick` (10 rounds)
 SIGNIFICANCE_LEVEL = 0.05
 
 # From simplest to most complex. Used only to break statistical ties.
@@ -69,17 +70,27 @@ def get_models():
         ),
         "Random Forest": (
             RandomForestRegressor(n_estimators=200, random_state=RANDOM_STATE),
-            {"max_depth": [3, 5, None], "min_samples_leaf": [1, 5, 10], "max_features": [0.33, 1.0]},
+            # Kept small for speed (Random Forest is ~80% of the run time):
+            # - no max_depth: min_samples_leaf already limits tree size; tuning
+            #   both made the run ~2.3x slower with the same CV R2.
+            # - max_features fixed at 0.33 (about p/3, the usual choice for
+            #   regression forests). Tuning it over [0.33, 1.0] picked 0.33 in
+            #   44 of 50 rounds, was ~3x slower, and gave CV R2 0.448 vs 0.449.
+            {"min_samples_leaf": [1, 5, 10], "max_features": [0.33]},
         ),
     }
 
 
-def make_tuned(estimator, grid):
-    """Wrap a model in a grid search (or return it unchanged if nothing to tune)."""
+def make_tuned(estimator, grid, n_jobs=None):
+    """Wrap a model in a grid search (or return it unchanged if nothing to tune).
+
+    n_jobs=-1 runs the grid search on all CPU cores. Leave it at None inside
+    nested CV, where the outer loop already uses all cores.
+    """
     if grid is None:
         return clone(estimator)
     inner_cv = KFold(n_splits=CV_FOLDS, shuffle=True, random_state=RANDOM_STATE)
-    return GridSearchCV(clone(estimator), grid, cv=inner_cv, scoring="r2")
+    return GridSearchCV(clone(estimator), grid, cv=inner_cv, scoring="r2", n_jobs=n_jobs)
 
 
 def corrected_ttest(diff, n_train, n_test):
@@ -97,15 +108,17 @@ def corrected_ttest(diff, n_train, n_test):
     return float(2 * stats.t.sf(abs(t), df=n - 1))
 
 
-def compare_models(X, y, X_train, X_test, y_train, y_test):
+def compare_models(X, y, X_train, X_test, y_train, y_test, n_repeats=CV_REPEATS):
     """Run the full protocol.
+
+    n_repeats: how many times the 5-fold split is repeated (10 = 50 rounds).
 
     Returns:
         results: one row per model, best mean CV R2 first.
-        fold_r2: DataFrame of the 50 R2 scores per model (same splits).
+        fold_r2: DataFrame of the R2 scores per round and model (same splits).
         fitted: {name: model tuned and fitted on the training split}.
     """
-    outer_cv = RepeatedKFold(n_splits=CV_FOLDS, n_repeats=CV_REPEATS, random_state=RANDOM_STATE)
+    outer_cv = RepeatedKFold(n_splits=CV_FOLDS, n_repeats=n_repeats, random_state=RANDOM_STATE)
     scoring = {
         "r2": "r2",
         "mae": "neg_mean_absolute_error",
@@ -116,13 +129,13 @@ def compare_models(X, y, X_train, X_test, y_train, y_test):
     for name, (estimator, grid) in get_models().items():
         print(f"  evaluating {name} ...", flush=True)
 
-        # Nested CV: tuning happens inside each of the 50 training parts
+        # Nested CV: tuning happens inside each round's training part
         scores = cross_validate(make_tuned(estimator, grid), X, y,
                                 cv=outer_cv, scoring=scoring, n_jobs=-1)
         fold_r2[name] = scores["test_r2"]
 
         # Confirmation on the held-out test split (tuned on train only)
-        model = make_tuned(estimator, grid).fit(X_train, y_train)
+        model = make_tuned(estimator, grid, n_jobs=-1).fit(X_train, y_train)
         fitted[name] = model
         test = evaluate_model(y_test, model.predict(X_test))
         params = getattr(model, "best_params_", {})
@@ -144,7 +157,7 @@ def compare_models(X, y, X_train, X_test, y_train, y_test):
     results = pd.DataFrame(rows).sort_values("CV R2 mean", ascending=False).reset_index(drop=True)
     fold_r2 = pd.DataFrame(fold_r2)
 
-    # Compare every model with the top one on the same 50 splits
+    # Compare every model with the top one on the same splits
     top = results.loc[0, "Model"]
     n_test = len(X) // CV_FOLDS
     n_train = len(X) - n_test
@@ -171,11 +184,11 @@ def select_model(results):
     return selected, tied
 
 
-def report_comparison(results, fold_r2, selected, tied):
-    """Print the comparison and save it (plus the raw fold scores) to files."""
+def report_comparison(results, fold_r2, selected, tied, n_repeats=CV_REPEATS, save=True):
+    """Print the comparison and, if save is True, save it (plus the raw fold scores) to files."""
     top = results.loc[0, "Model"]
     worse = [m for m in results["Model"] if m not in tied]
-    n_rounds = CV_FOLDS * CV_REPEATS
+    n_rounds = CV_FOLDS * n_repeats
 
     cv_table = results[["Model", "CV R2 mean", "CV R2 std", "CV MAE mean",
                         "CV RMSE mean", "p vs top", "Top wins %"]].copy()
@@ -189,7 +202,7 @@ def report_comparison(results, fold_r2, selected, tied):
         "=" * 92,
         "MODEL COMPARISON (tuned models, same data, same splits)",
         "=" * 92,
-        f"1) Repeated nested cross-validation: {CV_FOLDS} folds x {CV_REPEATS} repeats "
+        f"1) Repeated nested cross-validation: {CV_FOLDS} folds x {n_repeats} repeats "
         f"= {n_rounds} rounds, all 442 samples, random_state={RANDOM_STATE}",
         "   Each model is tuned inside every round, then scored on unseen data.",
         "   R2: higher is better.  MAE / RMSE: lower is better.",
@@ -214,6 +227,8 @@ def report_comparison(results, fold_r2, selected, tied):
     ]
     report = "\n".join(lines)
     print(report)
+    if not save:
+        return
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     (RESULTS_DIR / "model_comparison.txt").write_text(report, encoding="utf-8")

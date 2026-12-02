@@ -17,6 +17,20 @@ import { useAnimatedNumber } from './lib/useAnimatedNumber'
 
 const TYPICAL_ERROR = Math.round(model.performance.cv_mae)
 const EXPLAINED = Math.round(model.performance.cv_r2 * 100)
+const { min: LOW, max: HIGH } = model.target
+
+// A linear model has no ceiling or floor, so unusual combinations of values
+// (for example total cholesterol low and LDL high, which never happens in
+// real patients) can
+// push the prediction outside the range seen in the data.
+const outsideRange = (value) => (value > HIGH ? 'above' : value < LOW ? 'below' : null)
+
+function formatScore(value) {
+  const outside = outsideRange(value)
+  if (outside === 'above') return `${HIGH}+`
+  if (outside === 'below') return `<${LOW}`
+  return Math.round(value)
+}
 
 export default function App() {
   const [values, setValues] = useState(defaultValues)
@@ -28,6 +42,7 @@ export default function App() {
   const shown = useAnimatedNumber(score)
   const band = bandOf(score)
   const percentile = percentileOf(score)
+  const outside = outsideRange(score)
   const effects = Object.fromEntries(contributions.map((c) => [c.key, c.effect]))
 
   // On small screens a bar with the live score appears while the result
@@ -127,18 +142,40 @@ export default function App() {
             <div className="gauge-wrap">
               <Gauge score={shown} error={TYPICAL_ERROR} band={band.id} />
               <div className="score">
-                <span className="score-number">{Math.round(shown)}</span>
+                <span className="score-number">{formatScore(shown)}</span>
                 <span className="score-caption">
-                  on a scale of {model.target.min}&ndash;{model.target.max}
+                  {outside
+                    ? `model output ${Math.round(score)}, outside ${LOW}–${HIGH}`
+                    : `on a scale of ${LOW}–${HIGH}`}
                 </span>
               </div>
             </div>
 
-            <p className="verdict">
-              <span className={`band band-${band.id}`}>{band.label}</span>
-              Higher than about <strong>{percentile}%</strong> of the {model.trained_on}{' '}
-              patients in the study data.
-            </p>
+            {outside ? (
+              <div className="range-warning" role="status">
+                <p className="range-warning-title">Outside the study data</p>
+                <p>
+                  No patient in the dataset has this combination of values, so the model is
+                  guessing beyond what it has seen. Its raw output, {Math.round(score)}, is{' '}
+                  {outside === 'above'
+                    ? `higher than the highest progression ever recorded (${HIGH})`
+                    : `lower than the lowest progression ever recorded (${LOW})`}
+                  .
+                </p>
+                <p>
+                  This usually happens when several values are pushed to their extremes at
+                  once, or when total cholesterol and LDL cholesterol move in opposite
+                  directions (in real patients they rise and fall together). Try a real
+                  patient or move values closer to the average.
+                </p>
+              </div>
+            ) : (
+              <p className="verdict">
+                <span className={`band band-${band.id}`}>{band.label}</span>
+                Higher than about <strong>{percentile}%</strong> of the {model.trained_on}{' '}
+                patients in the study data.
+              </p>
+            )}
 
             <dl className="facts">
               <div>
@@ -148,7 +185,9 @@ export default function App() {
               <div>
                 <dt>Typical range</dt>
                 <dd>
-                  {Math.round(score - TYPICAL_ERROR)}&ndash;{Math.round(score + TYPICAL_ERROR)}
+                  {outside
+                    ? 'Not reliable'
+                    : `${Math.round(score - TYPICAL_ERROR)}–${Math.round(score + TYPICAL_ERROR)}`}
                 </dd>
               </div>
               {actual !== null && (
@@ -195,7 +234,7 @@ export default function App() {
 
       <div className={`mobile-bar ${resultVisible ? '' : 'is-shown'}`} aria-hidden={resultVisible}>
         <div>
-          <span className="mobile-score">{Math.round(shown)}</span>
+          <span className="mobile-score">{formatScore(shown)}</span>
           <span className={`band band-${band.id}`}>{band.label}</span>
         </div>
         <button

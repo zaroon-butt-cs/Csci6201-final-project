@@ -604,6 +604,30 @@ h1 {
   color: var(--ink);
 }
 
+.range-warning {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--zone-mid) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--zone-mid) 12%, var(--surface));
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.range-warning p {
+  margin: 0;
+}
+
+.range-warning p + p {
+  margin-top: 6px;
+}
+
+.range-warning .range-warning-title {
+  font-weight: 650;
+  color: var(--ink);
+}
+
 .band {
   display: inline-block;
   margin-right: 8px;

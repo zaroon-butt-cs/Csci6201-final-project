@@ -42,6 +42,7 @@ The data is loaded with `load_diabetes(as_frame=True, scaled=False)` so that all
 │   ├── results/         # eda_summary.txt, metrics.txt, model_comparison.txt
 │   └── model/           # model.json (the selected model)
 ├── web/                 # Vite + React app that predicts from user input
+├── presentation/        # Final slide deck + scripts that rebuild it from the results
 ├── docs/                # Blackboard submission files
 └── notebooks/           # For experiments
 ```
@@ -51,7 +52,8 @@ The data is loaded with `load_diabetes(as_frame=True, scaled=False)` so that all
 ```bash
 pip install -r requirements.txt
 python analysis.py          # exploration + baseline model (a few seconds)
-python compare_models.py    # model comparison + export (about 5 minutes)
+python compare_models.py    # model comparison + export, 50 CV rounds (about 1 minute)
+python compare_models.py --quick   # quick check, 10 rounds (about 30 seconds), saves nothing
 
 cd web                      # the web app
 npm install
@@ -133,7 +135,7 @@ Five regression models were compared: Linear Regression, Ridge, Lasso, Decision 
 | Ridge | 0.482 ± 0.066 | 44.57 | 54.93 | (top) | |
 | **Linear Regression** | **0.482 ± 0.069** | **44.50** | **54.92** | 0.971 | 52% of rounds |
 | Lasso | 0.480 ± 0.067 | 44.68 | 55.03 | 0.560 | 54% of rounds |
-| Random Forest | 0.449 ± 0.055 | 46.72 | 56.71 | 0.113 | 80% of rounds |
+| Random Forest | 0.449 ± 0.056 | 46.78 | 56.73 | 0.128 | 78% of rounds |
 | Decision Tree | 0.331 ± 0.094 | 50.07 | 62.37 | < 0.001 | 100% of rounds |
 
 Confirmation on the held-out test split (80/20, `random_state=42`): Ridge 0.454, Linear Regression 0.453, Lasso 0.456, Random Forest 0.475, Decision Tree 0.295 (R²). The test split has only 89 patients, so these single numbers are less reliable than the 50-round averages.
@@ -147,7 +149,7 @@ Full output: [outputs/results/model_comparison.txt](outputs/results/model_compar
 ### Conclusion
 
 - **Linear Regression, Ridge and Lasso perform the same.** Their R² values differ by 0.002, and each one beats the others in about half of the rounds.
-- **Random Forest is slightly lower** (R² 0.449). The top model beats it in 80% of the rounds, but the difference is not statistically significant (p = 0.11).
+- **Random Forest is slightly lower** (R² 0.449). The top model beats it in 78% of the rounds, but the difference is not statistically significant (p = 0.13).
 - **Decision Tree is clearly the worst** (R² 0.331, p < 0.001), even after tuning.
 - **Selected model: Linear Regression.** It is tied for the best accuracy, has the lowest MAE and RMSE, and is the simplest model with nothing to tune.
 

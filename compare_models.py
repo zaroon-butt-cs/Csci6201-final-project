@@ -2,12 +2,18 @@
 select the best model and export it for the web app.
 
 Usage:
-    python compare_models.py        (takes about 5 minutes)
+    python compare_models.py          full run, 50 rounds (about 1 minute);
+                                      saves results, figures and the web app model
+    python compare_models.py --quick  quick check, 10 rounds (about 30 seconds);
+                                      prints the table only, saves nothing
 """
+
+import argparse
 
 from src.compare import (
     CV_FOLDS,
     CV_REPEATS,
+    QUICK_REPEATS,
     SIGNIFICANCE_LEVEL,
     compare_models,
     get_models,
@@ -27,18 +33,28 @@ from src.visualize import (
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--quick", action="store_true",
+                        help=f"only {CV_FOLDS * QUICK_REPEATS} CV rounds, print results, save nothing")
+    quick = parser.parse_args().quick
+    n_repeats = QUICK_REPEATS if quick else CV_REPEATS
+
     df = load_data()
     X, y = split_features_target(df)
     X_train, X_test, y_train, y_test = split_data(X, y)
 
     # 1. Evaluate every model under the same conditions
-    print("Comparing models (tuning + 50 cross-validation rounds each):")
-    results, fold_r2, fitted = compare_models(X, y, X_train, X_test, y_train, y_test)
+    mode = "QUICK MODE, " if quick else ""
+    print(f"Comparing models ({mode}tuning + {CV_FOLDS * n_repeats} cross-validation rounds each):")
+    results, fold_r2, fitted = compare_models(X, y, X_train, X_test, y_train, y_test, n_repeats)
 
     # 2. Apply the selection rule and report
     selected, tied = select_model(results)
     print()
-    report_comparison(results, fold_r2, selected, tied)
+    report_comparison(results, fold_r2, selected, tied, n_repeats, save=not quick)
+    if quick:
+        print("\nQuick mode: nothing was saved. Run without --quick for the final results.")
+        return
 
     # 3. Figures
     plot_model_r2(results, fold_r2, selected, tied)
@@ -57,7 +73,7 @@ def main():
         "n_test": len(X_test),
         "random_state": RANDOM_STATE,
     }
-    _, written = export_model(selected, make_tuned(*get_models()[selected]), X, y,
+    _, written = export_model(selected, make_tuned(*get_models()[selected], n_jobs=-1), X, y,
                               results, tied, protocol)
 
     print("\nFigures saved to outputs/figures/ (05, 06, 07)")

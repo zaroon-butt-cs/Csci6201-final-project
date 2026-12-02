@@ -11,17 +11,17 @@ MODEL COMPARISON (tuned models, same data, same splits)
             Ridge       0.482      0.066       44.565        54.933    (top)          -
 Linear Regression       0.482      0.069       44.502        54.919    0.971        52%
             Lasso       0.480      0.067       44.679        55.028    0.560        54%
-    Random Forest       0.449      0.055       46.722        56.711    0.113        80%
+    Random Forest       0.449      0.056       46.776        56.725    0.128        78%
     Decision Tree       0.331      0.094       50.070        62.365   <0.001       100%
 
 2) Confirmation on the held-out test split (80% train / 20% test, random_state=42)
 
-            Model  Test R2  Test MAE  Test RMSE                                        Tuned settings
-            Ridge    0.454    42.812     53.777                                               alpha=1
-Linear Regression    0.453    42.794     53.853                                     (nothing to tune)
-            Lasso    0.456    42.815     53.686                                           alpha=0.147
-    Random Forest    0.475    43.358     52.724 max_depth=None, max_features=0.33, min_samples_leaf=5
-    Decision Tree    0.295    49.365     61.119                       max_depth=2, min_samples_leaf=1
+            Model  Test R2  Test MAE  Test RMSE                        Tuned settings
+            Ridge    0.454    42.812     53.777                               alpha=1
+Linear Regression    0.453    42.794     53.853                     (nothing to tune)
+            Lasso    0.456    42.815     53.686                           alpha=0.147
+    Random Forest    0.475    43.358     52.724 max_features=0.33, min_samples_leaf=5
+    Decision Tree    0.295    49.365     61.119       max_depth=2, min_samples_leaf=1
 
 ============================================================================================
 CONCLUSION
